@@ -192,7 +192,7 @@ func TestReplacedPiecesAreReported(t *testing.T) {
 	if _, _, err := cli("", "split", "-n", "2", "-m", "2", "-d", "p", "f"); err != nil {
 		t.Fatal(err)
 	}
-	old := "p/x_1_of_2.horcrux.replaced-0123abcd"
+	old := filepath.FromSlash("p/x_1_of_2.horcrux.replaced-0123abcd")
 	os.WriteFile(old, []byte("x"), 0o600)
 	for _, args := range [][]string{{"verify", "p"}, {"restore", "-o", "g", "p"}, {"restore", "-o", "p/g", "p"}, {"split", "-n", "2", "-m", "2", "-d", "p", "--label", "y", "f"}} {
 		if _, e, err := cli("", args...); err != nil || strings.Count(e, old) != 1 {
