@@ -1,0 +1,3 @@
+# Pieces are binary, and the samples must match byte for byte.
+*.horcrux binary
+internal/horcrux/testdata/** -text

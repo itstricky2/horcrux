@@ -1,93 +1,107 @@
 # horcrux
 
-Split your file into encrypted horcruxes so that you don't need to remember a passcode
+Splits a file into encrypted pieces, some number of which restore it. A fork of
+[jesseduffield/horcrux](https://github.com/jesseduffield/horcrux) with a new file
+format that detects damage.
 
-![](https://i.imgur.com/TijN4YP.png)
+> **This is new security code that nobody independent has reviewed.** Keep a
+> separate backup of anything irreplaceable.
 
+## Use
 
-## How it works
-
-`horcrux` has two commands, `split` and `bind`.
-
-### Splitting
-
-If I have a file called `diary.txt` in my current directory I can call 
-```
-horcrux split diary.txt
-```
-and it will prompt me for how many horcruxes I want, and how many will be needed to resurrect the original file. For example I might want 5 horcruxes with the ability to resurrect the file if I have any 3. The horcrux files will be created like so:
-```
-diary_1_of_5.horcrux
-diary_2_of_5.horcrux
-...
-```
-Now you just need to disperse the horcruxes around the house on various USBs or online locations and hope you can recall where they all are!
-
-### Binding
-
-To bind the horcruxes back into the original file just call
-```
-horcrux bind
-```
-in the directory containing the horcruxes (or pass the directory as an argument).
-
-## Installation
-
-via homebrew:
-```
-brew install jesseduffield/horcrux/horcrux
-```
-
-via [scoop](https://scoop.sh/):
-```
-scoop bucket add extras; scoop install horcrux
-```
-
-via [binary release](https://github.com/jesseduffield/horcrux/releases)
-
-Example to install the latest release on Linux to `/usr/local/bin` (needs [jq](https://stedolan.github.io/jq/)):
+Building needs Go 1.24 or newer and nothing else:
 
 ```bash
-curl https://api.github.com/repos/jesseduffield/horcrux/releases/latest | \
-jq '.assets[] | select(.browser_download_url | endswith("_Linux_x86_64.tar.gz")) | .browser_download_url' | \
-xargs curl -Lo /tmp/horcrux.tar.gz && \
-tar xfz /tmp/horcrux.tar.gz -C /tmp && \
-rm /tmp/horcrux.tar.gz && \
-sudo mv /tmp/horcrux /usr/local/bin/horcrux
+go build -o horcrux .
 ```
 
-## Who this is for:
-* People who need to encrypt a big sensitive file like a diary and don't expect to remember any passwords years from now (but who paradoxically will be capable of remembering where they've hidden their horcruxes)
-* People who want to transmit files across multiple channels to substantially reduce the ability for an attacker to intercept
-* People named Tom Riddle
+Make five pieces, any three of which restore the file:
 
-## FAQ
-Q) This isn't really in line with how horcruxes work in the harry potter universe!
+```bash
+./horcrux split -n 5 -m 3 diary.txt
+```
 
-A) It's pretty close! You can't allow any one horcrux to be used to resurrect the original file (and why would you that would be useless) but you can allow two horcruxes to do it (so only off by one). Checkmate HP fans.
+Test them, then restore into the current folder:
 
-Q) How does this work?
+```bash
+./horcrux verify FOLDER
+./horcrux restore FOLDER
+```
 
-A) This uses the [Shamir Secret Sharing Scheme](https://en.wikipedia.org/wiki/Shamir%27s_Secret_Sharing) to break an encryption key into parts that can be recombined to create the original key, but only requiring a certain threshold to do so. I've adapted Hashicorp's implementation from their [vault repo](https://github.com/hashicorp/vault)
+For a password or key, read it from standard input and use `--direct`:
 
-Q) How is the key generated
+```bash
+./horcrux split -n 5 -m 3 --direct -d pieces -
+```
 
-A) Using the Go stdlib's crypto/rand `Read` function
+`split` prints a set ID. Record it somewhere other than with the pieces, and give it
+when restoring pieces that other people have held:
 
-## You can help!
+```bash
+./horcrux restore --set ID FOLDER
+```
 
-I don't have much time to work on Horcrux but I'm happy to review PRs. One issue you may want to tackle is https://github.com/jesseduffield/horcrux/issues/4 which relates to data integrity.
+`./horcrux help` lists every option. Keep a copy of this program and its source
+with your pieces.
 
-## Alternatives
+## Changes from the original
 
-* [ssss](http://point-at-infinity.org/ssss/). Works for keys but (as far as I know) not files themselves.
-* [horcrux](https://github.com/kndyry/horcrux). Looks like somebody beat me to both the name and concept, however this repo doesn't support thresholds of horcruxes
-* [Haystack](https://github.com/henrysdev/Haystack). Implements another file sharding and reassembly algorithm inspired by SSSS, but requires a password for reassembly and does not support thresholds of horcruxes.
+- Restoring fails with an error if the content was damaged, altered or cut short.
+- Every piece has a checksum, so accidental damage is traced to a piece. If enough
+  good pieces remain, restoring carries on without the bad ones.
+- Altered pieces are found and left out if the good ones outnumber them by at least
+  the number required, and often with fewer. The search gives up after a few seconds.
+- The set ID is derived from the key, so pieces made without the key cannot pass as
+  part of your set.
+- Files appear only once complete and verified, and are never overwritten without
+  `--force`.
+- Pieces no longer reveal the original file name, and a piece cannot make a restore
+  write outside the current folder.
+- `split` tests the new pieces before reporting success.
+- New: `verify`, `query`, `-z` compression, and `--direct` for small secrets.
+- Pieces made by the original can still be restored. That format has no integrity
+  protection, so a warning is shown.
 
-## Plugs
+## Limits
 
-Also check out my other projects:
-* [My hilarious blog](https://jesseduffield.com/)
-* [The _OK?_ Programming Language](https://github.com/jesseduffield/ok)
-* [Lazygit](https://github.com/jesseduffield/lazygit)
-* [Lazydocker](https://github.com/jesseduffield/lazydocker)
+- Anyone with enough pieces can restore the file.
+- Pieces reveal the set they belong to, the piece counts and the approximate
+  content size (exact in many cases). `-z` makes the size depend on the content.
+- `--label` puts the text you choose in the piece file names.
+- Someone who alters their own piece can fix up its checksum. Without enough spare
+  pieces, restoring then fails and the culprit cannot be identified. Someone who adds
+  many forged pieces can also make restoring fail; leave out pieces you do not trust.
+- Pieces do not prove who made them. Without a recorded set ID, a folder holding only
+  forged pieces restores the forger's content. `--set` needs the whole ID, because
+  one that merely starts the same is easy to forge; the digits in piece file names
+  prove nothing. An ID shown by `verify` or `query` comes from the pieces, so it is
+  no substitute for the one you recorded. Anyone who has held enough pieces to restore can also forge the same set.
+- `--direct` hides the content even from an attacker with unlimited computing power,
+  provided the random generator is sound. The normal modes also rely on AES. It pads
+  names and content together to 256 bytes, or the next power of two.
+- Secrets are not wiped from memory.
+- If a restore is killed outright or the power fails, partly decrypted content can
+  stay behind in a hidden `.horcrux-tmp-*` file, readable only by you. Later runs in
+  the same folder warn about it. Ctrl-C cleans up. A killed `split --force` can leave
+  the old pieces with `.replaced-*` added to their names; later runs warn about these
+  too.
+- `restore --force` replaces a file under the name stored in the pieces only if you
+  give `--set`. Otherwise name the file with `-o`.
+- `restore -o -` shows only plain text on a terminal. Content sent to a pipe is not
+  checked.
+- Compressed content can grow a thousandfold. `verify` shows the size without
+  writing anything, which is wise before restoring someone else's pieces.
+- Restoring a hidden file such as `.env`, or a name with unusual characters, needs
+  `-o`, since such names can be used to do harm.
+- Restored files are readable only by you (mode 0600); original permissions and
+  dates are not kept.
+
+## Layout and license
+
+- `main.go`: command line
+- `internal/horcrux`: file format, splitting and restoring
+- `internal/shamir`: secret sharing
+- `FORMAT.md`: file format
+
+MIT, see `LICENSE`. Compatible ideas came from pepa65/horcrux (query, compression)
+and reidhoch/horcrux (direct sharing, testing approach); no code was copied from them.
